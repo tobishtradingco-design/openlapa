@@ -17,3 +17,6 @@ workspace/
 .vscode/
 .idea/
 .DS_Store
+
+# agent's own working notes, not part of the project
+PROJECT.md
