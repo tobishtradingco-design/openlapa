@@ -7,7 +7,7 @@ description: Summarises a git repository — current branch, what changed recent
 
 A short, opinionated answer about a repository, not a dump of `git log`.
 
-1. Gather the facts:
+1. Gather the facts, with `shell`'s `cwd` set to this skill's directory:
 
    ```bash
    python3 scripts/recap.py [path] [--days 7]

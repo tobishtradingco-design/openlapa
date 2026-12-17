@@ -39,7 +39,7 @@ about the parts that actually matter day to day:
 ## Quick start
 
 ```bash
-git clone https://github.com/<you>/openlapa && cd openlapa
+git clone https://github.com/tobishtradingco-design/openlapa && cd openlapa
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 cp .env.example .env
@@ -150,12 +150,13 @@ name: weather
 description: Current weather and short forecasts. Use on «what's it like outside».
 ---
 # Weather
-Run `scripts/forecast.sh "<city>"` and answer in one line…
+Run `python3 scripts/forecast.py "<city>"` and answer in one line…
 ```
 
 The system prompt lists `name — description` for every skill. When the model
-decides one is relevant it calls `skill_read`, gets the full markdown, and follows
-it. Scripts are executed from the skill's own directory, so relative paths work.
+decides one is relevant it calls `skill_read`, gets the full markdown plus the
+skill's absolute directory, and follows it. `shell` takes an optional `cwd`, so a
+skill runs its own scripts with `cwd` set to that directory.
 
 That is the whole plugin system. Two example skills ship with the repo.
 

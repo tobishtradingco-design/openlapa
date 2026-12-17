@@ -172,6 +172,28 @@ def test_skill_read_tool(cfg: Config):
     assert "Body here" in out
 
 
+def test_shell_cwd_runs_in_skill_dir(cfg: Config):
+    folder = cfg.skills_dir / "demo" / "scripts"
+    folder.mkdir(parents=True)
+    (cfg.skills_dir / "demo" / "SKILL.md").write_text(
+        "---\nname: demo\ndescription: demo\n---\nRun a script.\n", encoding="utf-8"
+    )
+    (folder / "hello.py").write_text("print('from-skill')\n", encoding="utf-8")
+    agent = make_agent(cfg, [])
+    ctx = ToolContext(workspace=cfg.workspace, skills=agent.skills)
+    out = get_tool("shell").handler(
+        {"command": "python3 scripts/hello.py", "cwd": str(cfg.skills_dir / "demo")}, ctx
+    )
+    assert "from-skill" in out
+
+
+def test_shell_cwd_outside_jail_refused(cfg: Config):
+    agent = make_agent(cfg, [])
+    ctx = ToolContext(workspace=cfg.workspace, skills=agent.skills)
+    with pytest.raises(ToolError):
+        get_tool("shell").handler({"command": "ls", "cwd": "/etc"}, ctx)
+
+
 def test_all_tools_have_schema():
     schemas = [t.schema() for t in all_tools()]
     assert len(schemas) >= 10

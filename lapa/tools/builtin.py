@@ -143,13 +143,18 @@ DESTRUCTIVE = re.compile(r"(^|[;&|]\s*)(rm|rmdir|mv|dd|truncate|git\s+push\s+(-f
 
 @tool(
     description=(
-        "Run a shell command in the workspace. Use it for anything the file tools "
-        "cannot do: git, curl, package scripts, inspecting a repo."
+        "Run a shell command. Use it for anything the file tools cannot do: git, "
+        "curl, package scripts, inspecting a repo. Defaults to the workspace root; "
+        "pass `cwd` to run somewhere else (a skill's own folder, for instance)."
     ),
     parameters={
         "type": "object",
         "properties": {
             "command": {"type": "string"},
+            "cwd": {
+                "type": "string",
+                "description": "Directory to run in, relative to the workspace or absolute",
+            },
             "timeout": {"type": "integer", "description": "Seconds, default 60, max 600"},
         },
         "required": ["command"],
@@ -164,12 +169,17 @@ def shell(args: dict[str, Any], ctx: ToolContext) -> str:
             raise ToolError(f"refused: command matches a destructive pattern ({pattern})")
     if DESTRUCTIVE.search(command) and ctx.confirm and not ctx.confirm(command):
         raise ToolError("the user declined to run this command")
+    cwd = ctx.workspace
+    if args.get("cwd"):
+        cwd = ctx.resolve(args["cwd"])
+        if not cwd.is_dir():
+            raise ToolError(f"not a directory: {args['cwd']}")
     timeout = min(max(int(args.get("timeout") or 60), 1), 600)
     try:
         proc = subprocess.run(
             command,
             shell=True,
-            cwd=str(ctx.workspace),
+            cwd=str(cwd),
             capture_output=True,
             text=True,
             timeout=timeout,

@@ -7,11 +7,14 @@ description: Current weather and a short forecast for a city. Use when asked «w
 
 One call, one short answer.
 
-1. Run the script with the city name:
+1. Run the script with the city name from this skill's own directory
+   (the directory is given at the top of this file):
 
    ```bash
    python3 scripts/forecast.py "Moscow"
    ```
+
+   In the `shell` tool, pass this skill's directory as `cwd`:
 
    It prints current conditions plus three days.
 

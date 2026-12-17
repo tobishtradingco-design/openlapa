@@ -23,22 +23,26 @@ class ToolContext:
     log: Callable[[str], None] | None = None
     skills: list[Any] = field(default_factory=list)
 
-    def resolve(self, path: str | Path) -> Path:
-        """Resolve a path, jailing it to the workspace unless allow_outside."""
+    def resolve(self, path: str | Path, allow_skills: bool = True) -> Path:
+        """Resolve a path, jailing it to the workspace (+ skill dirs) unless allow_outside."""
         raw = Path(str(path)).expanduser()
         candidate = raw if raw.is_absolute() else self.workspace / raw
         resolved = Path(candidate).resolve()
         if self.allow_outside:
             return resolved
-        root = Path(self.workspace).resolve()
-        try:
-            resolved.relative_to(root)
-        except ValueError:
-            raise ToolError(
-                f"path {path!r} is outside the workspace ({root}); "
-                "file tools are jailed there. Use a relative path."
-            )
-        return resolved
+        roots = [Path(self.workspace).resolve()]
+        if allow_skills:
+            roots += [Path(s.dir).resolve() for s in self.skills]
+        for root in roots:
+            try:
+                resolved.relative_to(root)
+                return resolved
+            except ValueError:
+                continue
+        raise ToolError(
+            f"path {path!r} is outside the workspace ({roots[0]}); "
+            "file tools are jailed there. Use a relative path."
+        )
 
     def relative(self, path: Path) -> str:
         try:
