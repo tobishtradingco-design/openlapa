@@ -181,6 +181,40 @@ skill runs its own scripts with `cwd` set to that directory.
 
 That is the whole plugin system. Two example skills ship with the repo.
 
+
+## Teaching it new tricks
+
+The agent can extend itself. Three tools and one skill:
+
+| Tool | What it does |
+|---|---|
+| `repo_clone` | shallow-clone a repo into `repos/` to read |
+| `repo_map` | languages, docs, entry points, biggest files — one screen |
+| `skill_write` | write a skill (SKILL.md + optional scripts) into its own root |
+| `skill_mine` / `skill_remove` | list or trash skills it wrote itself |
+
+The `self-learn` skill holds the workflow: map first, read one entry point, decide
+what is *transferable*, then write a capability — not a summary. A written skill is
+live for the next turn, because the agent reloads its skill roots after every turn.
+
+Skills it writes go to `$LAPA_USER_SKILLS_DIR` (default `<workspace>/skills`), which
+loads **after** every read-only root — so the agent can override a stock skill
+without editing it.
+
+### Importing skills that already exist
+
+`skills/self-learn/scripts/import_skills.py` reads `SKILL.md` folders out of other
+agents' repos and rewrites them as your own, with a note on where they came from:
+
+```bash
+python3 skills/self-learn/scripts/import_skills.py health        # what's out there
+python3 skills/self-learn/scripts/import_skills.py list openfang # what a repo offers
+python3 skills/self-learn/scripts/import_skills.py import openfang --only kubernetes,docker
+```
+
+Imported instructions were written for another machine — each import carries a
+warning to verify its commands before trusting them. That is deliberate.
+
 ## Safety
 
 - File tools are jailed to the workspace (`resolve()` + prefix check, symlinks
