@@ -199,3 +199,8 @@ lapa/
 ## License
 
 MIT — do what you want, no warranty.
+
+## Status
+
+0.1.0 — working: agent loop, tools, memory, skills, CLI/web/Telegram, 19 offline
+tests green, Docker image builds from source. Not yet published to a remote.
