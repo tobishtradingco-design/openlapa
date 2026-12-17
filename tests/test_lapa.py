@@ -270,3 +270,45 @@ def test_web_endpoint_smoke(cfg: Config):
     assert "openlapa" in client.get("/").text
     resp = client.post("/api/chat", json={"message": "hi", "session": "w1"})
     assert resp.json()["text"] == "hi from web"
+
+
+# --- multi-root skills -----------------------------------------------------
+
+
+def test_extra_skills_root_is_discovered(tmp_path: Path):
+    mine = tmp_path / "mine"
+    platform = tmp_path / "platform"
+    for root, name in ((mine, "a"), (platform, "b")):
+        folder = root / name
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(
+            f"---\nname: {name}\ndescription: {name} skill\n---\nbody\n", encoding="utf-8"
+        )
+    found = skills_mod.discover([mine, platform])
+    assert sorted(s.name for s in found) == ["a", "b"]
+
+
+def test_later_skill_root_wins_on_name_clash(tmp_path: Path):
+    mine = tmp_path / "mine"
+    platform = tmp_path / "platform"
+    for root in (mine, platform):
+        folder = root / "dup"
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(
+            f"---\nname: dup\ndescription: from {root.name}\n---\nbody\n", encoding="utf-8"
+        )
+    found = skills_mod.discover([mine, platform])
+    assert len(found) == 1
+    assert found[0].description == "from platform"
+
+
+def test_catalog_truncates_long_descriptions(tmp_path: Path):
+    folder = tmp_path / "long"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text(
+        "---\nname: long\ndescription: " + "word " * 100 + "\n---\nbody\n", encoding="utf-8"
+    )
+    found = skills_mod.discover(tmp_path)
+    line = skills_mod.catalog(found, max_desc=40)
+    assert len(line) < 70
+    assert line.endswith("…")

@@ -41,7 +41,9 @@ class Agent:
             temperature=config.temperature,
         )
         self.store = SessionStore(self.config.workspace)
-        self.skills = skills_mod.discover(self.config.skills_dir)
+        self.skills = skills_mod.discover(
+            [self.config.skills_dir, *self.config.extra_skills]
+        )
 
     # -- prompt -----------------------------------------------------------
 

@@ -57,6 +57,8 @@ class Config:
 
     workspace: Path = field(default_factory=lambda: Path("./workspace"))
     skills_dir: Path = field(default_factory=lambda: Path("./skills"))
+    # extra read-only skill roots, tried after `skills_dir` (e.g. a platform's own)
+    extra_skills: list[Path] = field(default_factory=list)
 
     serper_key: str = ""
 
@@ -81,6 +83,11 @@ class Config:
             max_steps=_int("LAPA_MAX_STEPS", 12),
             workspace=Path(os.environ.get("LAPA_WORKSPACE", "./workspace")).expanduser(),
             skills_dir=Path(os.environ.get("LAPA_SKILLS_DIR", "./skills")).expanduser(),
+            extra_skills=[
+                Path(p).expanduser()
+                for p in os.environ.get("LAPA_EXTRA_SKILLS", "").split(":")
+                if p.strip()
+            ],
             serper_key=os.environ.get("LAPA_SERPER_KEY", ""),
             telegram_token=os.environ.get("LAPA_TELEGRAM_TOKEN", ""),
             telegram_allow=_csv("LAPA_TELEGRAM_ALLOW"),
@@ -95,6 +102,8 @@ class Config:
         (self.workspace / "memory").mkdir(exist_ok=True)
         (self.workspace / "sessions").mkdir(exist_ok=True)
         self.skills_dir.mkdir(parents=True, exist_ok=True)
+        for extra in self.extra_skills:
+            extra.mkdir(parents=True, exist_ok=True)
         for name, template in TEMPLATES.items():
             target = self.workspace / name
             if not target.exists():

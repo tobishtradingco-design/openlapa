@@ -78,6 +78,7 @@ Everything comes from the environment (or `.env`):
 | `LAPA_MODEL` | `gpt-4o-mini` | model id |
 | `LAPA_WORKSPACE` | `./workspace` | where memory, sessions and files live |
 | `LAPA_SKILLS_DIR` | `./skills` | skill folders |
+| `LAPA_EXTRA_SKILLS` | — | more skill roots, `:`-separated; read after `LAPA_SKILLS_DIR` |
 | `LAPA_TELEGRAM_TOKEN` | — | bot token; empty means Telegram off |
 | `LAPA_TELEGRAM_ALLOW` | — | comma-separated user ids allowed to talk to the bot |
 | `LAPA_MAX_STEPS` | `12` | tool-call iterations per turn |
@@ -152,6 +153,10 @@ description: Current weather and short forecasts. Use on «what's it like outsid
 # Weather
 Run `python3 scripts/forecast.py "<city>"` and answer in one line…
 ```
+
+Several roots are allowed — `LAPA_EXTRA_SKILLS=a:b` reads them after `LAPA_SKILLS_DIR`,
+and on a name clash the later root wins. That is how a stock set of skills can stay
+read-only and shared while you add your own next to it.
 
 The system prompt lists `name — description` for every skill. When the model
 decides one is relevant it calls `skill_read`, gets the full markdown plus the

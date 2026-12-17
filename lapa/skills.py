@@ -40,31 +40,50 @@ def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
 
 
 def discover(skills_dir: Path) -> list[Skill]:
-    if not skills_dir.is_dir():
-        return []
+    """Discover greenfield: `skills_dir` may be one directory or several
+    separated by `:` (a list of Paths is fine too). Later roots win on name clash."""
+    roots: list[Path] = []
+    if isinstance(skills_dir, (list, tuple)):
+        roots = [Path(p) for p in skills_dir]
+    else:
+        raw = str(skills_dir)
+        roots = [Path(p) for p in raw.split(":") if p.strip()]
+
     found: list[Skill] = []
-    for path in sorted(skills_dir.glob("*/SKILL.md")):
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+    seen: dict[str, int] = {}
+    for root in roots:
+        if not root.is_dir():
             continue
-        meta, body = _parse_frontmatter(text)
-        name = meta.get("name") or path.parent.name
-        found.append(
-            Skill(
+        for path in sorted(root.glob("*/SKILL.md")):
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            meta, body = _parse_frontmatter(text)
+            name = meta.get("name") or path.parent.name
+            skill = Skill(
                 name=name,
                 description=meta.get("description", "").strip(),
                 body=body.strip(),
                 path=path,
             )
-        )
+            if name in seen:
+                found[seen[name]] = skill  # later root overrides
+            else:
+                seen[name] = len(found)
+                found.append(skill)
     return found
 
 
-def catalog(skills: list[Skill]) -> str:
+def catalog(skills: list[Skill], max_desc: int = 110) -> str:
     if not skills:
         return "(no skills installed)"
-    lines = [f"- {s.name}: {s.description}" if s.description else f"- {s.name}" for s in skills]
+    lines = []
+    for s in skills:
+        desc = " ".join(s.description.split())
+        if len(desc) > max_desc:
+            desc = desc[: max_desc - 1].rstrip(" ,;.") + "…"
+        lines.append(f"- {s.name}: {desc}" if desc else f"- {s.name}")
     return "\n".join(lines)
 
 
