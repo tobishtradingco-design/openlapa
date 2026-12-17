@@ -84,6 +84,22 @@ Everything comes from the environment (or `.env`):
 | `LAPA_MAX_STEPS` | `12` | tool-call iterations per turn |
 | `LAPA_TEMPERATURE` | `0.7` | |
 | `LAPA_WEB_TOKEN` | — | if set, the web chat asks for it |
+| `LAPA_BASE_PATH` | `/` | where the web app is mounted (e.g. `/chat/`) |
+
+Branding is configuration, not code:
+
+| Variable | Default |
+|---|---|
+| `LAPA_BRAND_NAME` | `openlapa` |
+| `LAPA_BRAND_TAGLINE` | `a small self-hosted assistant` |
+| `LAPA_BRAND_GLYPH` | `🐾` |
+| `LAPA_BRAND_ACCENT` | `#2b6cf6` |
+| `LAPA_BRAND_ACCENT_SOFT` | `#1d2a44` |
+
+Drop your own `brand-256.png`, `favicon-32.png`, `apple-touch-icon.png` and
+`icon-512.png` into `lapa/channels/templates/static/` and the page picks them up.
+`IDENTITY.md` in the workspace still wins over the brand name — the file is the
+assistant's own memory of who it is, the variables are the deployment's default.
 
 ## The workspace
 

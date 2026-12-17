@@ -312,3 +312,71 @@ def test_catalog_truncates_long_descriptions(tmp_path: Path):
     line = skills_mod.catalog(found, max_desc=40)
     assert len(line) < 70
     assert line.endswith("…")
+
+
+# --- branding --------------------------------------------------------------
+
+
+def test_brand_defaults_render(cfg: Config):
+    from fastapi.testclient import TestClient
+    from lapa.channels.web import build_app
+
+    agent = make_agent(cfg, [])
+    html = TestClient(build_app(agent)).get("/").text
+    assert "openlapa" in html
+    assert "brand-256.png" in html
+
+
+def test_brand_is_configurable(cfg: Config):
+    from fastapi.testclient import TestClient
+    from lapa.channels.web import build_app
+
+    cfg.brand_name = "b33ko"
+    cfg.brand_tagline = "busy as a bee"
+    cfg.brand_accent = "#eeb923"
+    agent = make_agent(cfg, [])
+    html = TestClient(build_app(agent)).get("/").text
+    assert "b33ko" in html
+    assert "busy as a bee" in html
+    assert "#eeb923" in html
+    assert "b33" in html and "<span>ko</span>" in html
+
+
+def test_healthz_reports_brand(cfg: Config):
+    from fastapi.testclient import TestClient
+    from lapa.channels.web import build_app
+
+    cfg.brand_name = "b33ko"
+    agent = make_agent(cfg, [])
+    assert TestClient(build_app(agent)).get("/healthz").json()["brand"] == "b33ko"
+
+
+def test_static_assets_are_served(cfg: Config):
+    from fastapi.testclient import TestClient
+    from lapa.channels.web import build_app
+
+    agent = make_agent(cfg, [])
+    client = TestClient(build_app(agent))
+    for name in ("brand-256.png", "favicon-32.png", "icon-512.png"):
+        assert client.get(f"/static/{name}").status_code == 200
+
+
+def test_brand_names_the_assistant_when_identity_is_blank(cfg: Config):
+    (cfg.workspace / "IDENTITY.md").write_text("# IDENTITY.md\n", encoding="utf-8")
+    cfg.brand_name = "b33ko"
+    cfg.brand_tagline = "busy as a bee"
+    agent = make_agent(cfg, [])
+    prompt = agent.system_prompt()
+    assert "b33ko" in prompt
+    assert "busy as a bee" in prompt
+
+
+def test_identity_file_beats_brand(cfg: Config):
+    (cfg.workspace / "IDENTITY.md").write_text(
+        "- **Name:** Коржик\n- **Emoji:** 🦔\n", encoding="utf-8"
+    )
+    cfg.brand_name = "b33ko"
+    agent = make_agent(cfg, [])
+    prompt = agent.system_prompt()
+    assert "Коржик" in prompt
+    assert "You are b33ko" not in prompt

@@ -48,7 +48,12 @@ class Agent:
     # -- prompt -----------------------------------------------------------
 
     def system_prompt(self) -> str:
-        return prompts.build(self.config.workspace, self.skills)
+        cfg = self.config
+        return prompts.build(
+            cfg.workspace,
+            self.skills,
+            brand={"name": cfg.brand_name, "glyph": cfg.brand_glyph, "tagline": cfg.brand_tagline},
+        )
 
     # -- one turn ---------------------------------------------------------
 

@@ -42,16 +42,32 @@ def build(
     workspace: Path,
     skills: list[Skill],
     identity: dict[str, str] | None = None,
+    brand: dict[str, str] | None = None,
 ) -> str:
     identity = identity or {}
+    brand = brand or {}
     core = memory.read_core(workspace)
     longterm = memory.read_longterm(workspace)
     daily = memory.recent_daily(workspace)
 
-    name = _field(core.get("IDENTITY.md", ""), "Name") or identity.get("name", "Lapa")
-    emoji = _field(core.get("IDENTITY.md", ""), "Emoji") or identity.get("emoji", "🐾")
+    name = (
+        _field(core.get("IDENTITY.md", ""), "Name")
+        or identity.get("name")
+        or brand.get("name")
+        or "Lapa"
+    )
+    emoji = (
+        _field(core.get("IDENTITY.md", ""), "Emoji")
+        or identity.get("emoji")
+        or brand.get("glyph")
+        or "🐾"
+    )
+    tagline = _field(core.get("IDENTITY.md", ""), "Tagline") or brand.get("tagline", "")
 
     parts: list[str] = [BASE.format(name=name, emoji=emoji).strip()]
+    if tagline:
+        parts.append(f'Your tagline is «{tagline}». If someone asks what you are, answer '
+                     f'as {name} — never invent another name for yourself.')
 
     soul = core.get("SOUL.md")
     if soul:

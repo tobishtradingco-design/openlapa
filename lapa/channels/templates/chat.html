@@ -3,65 +3,149 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>openlapa</title>
+  <title>{{ brand.name }}</title>
+  <meta name="theme-color" content="#0b0b0d" />
+  <link rel="icon" href="{{ base }}static/favicon-32.png" sizes="32x32" />
+  <link rel="apple-touch-icon" href="{{ base }}static/apple-touch-icon.png" />
   <style>
-    :root { color-scheme: dark; }
+    :root {
+      color-scheme: dark;
+      --accent: {{ brand.accent }};
+      --accent-soft: {{ brand.accent_soft }};
+      --bg: #0b0b0d;
+      --panel: #121216;
+      --line: #22222a;
+      --text: #eceef2;
+      --muted: #8b8f9c;
+      --gold: #eeb923;
+    }
     * { box-sizing: border-box; }
+    html, body { height: 100%; }
     body {
       margin: 0; font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-      background: #0e1014; color: #e6e8ec; display: flex; flex-direction: column; height: 100vh;
+      background: var(--bg); color: var(--text);
+      display: flex; flex-direction: column;
+      background-image: radial-gradient(ellipse 900px 420px at 50% -160px, rgba(238,185,35,.10), transparent 70%);
     }
+
     header {
-      padding: 12px 18px; border-bottom: 1px solid #1e222b; display: flex;
-      align-items: center; gap: 10px; font-size: 14px;
+      padding: 13px 20px; border-bottom: 1px solid var(--line);
+      display: flex; align-items: center; gap: 12px;
+      backdrop-filter: blur(8px); background: rgba(11,11,13,.72);
+      position: sticky; top: 0; z-index: 5;
     }
-    header strong { font-weight: 600; }
-    header .model { color: #7c8598; font-size: 12px; }
+    header img.mark {
+      width: 34px; height: 34px; border-radius: 9px;
+      box-shadow: 0 0 0 1px var(--line);
+    }
+    header .name { font-weight: 650; letter-spacing: -.01em; font-size: 15px; }
+    header .tag { color: var(--muted); font-size: 11.5px; letter-spacing: .02em; }
+    header .model {
+      margin-left: 2px; color: var(--muted); font-size: 11px;
+      border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px;
+    }
     header button {
-      margin-left: auto; background: none; border: 1px solid #2a3040; color: #98a2b3;
-      border-radius: 7px; padding: 5px 11px; font-size: 12px; cursor: pointer;
+      margin-left: auto; background: none; border: 1px solid var(--line); color: var(--muted);
+      border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 12px; cursor: pointer;
+      transition: border-color .15s, color .15s;
     }
-    header button:hover { border-color: #3c4560; color: #e6e8ec; }
-    #log { flex: 1; overflow-y: auto; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
-    .msg { max-width: 780px; white-space: pre-wrap; word-wrap: break-word; }
-    .user { align-self: flex-end; background: #1d2a44; padding: 9px 14px; border-radius: 14px 14px 4px 14px; }
+    header button:hover { border-color: var(--gold); color: var(--text); }
+
+    #log {
+      flex: 1; overflow-y: auto; padding: 26px 20px 12px;
+      display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 860px;
+      margin: 0 auto;
+    }
+    .msg { max-width: 88%; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .user {
+      align-self: flex-end; background: var(--accent-soft);
+      border: 1px solid #24365c;
+      padding: 10px 14px; border-radius: 15px 15px 5px 15px;
+    }
     .lapa { align-self: flex-start; }
-    .lapa .who { color: #6f7a8d; font-size: 11px; margin-bottom: 3px; letter-spacing: .04em; text-transform: uppercase; }
-    .step { align-self: flex-start; color: #5d6675; font-size: 12px; font-family: ui-monospace, monospace; }
-    .step.err { color: #b4543f; }
-    .thinking { align-self: flex-start; color: #5d6675; font-size: 13px; }
-    .empty { color: #4d5563; margin: auto; text-align: center; font-size: 14px; line-height: 1.8; }
-    form { display: flex; gap: 9px; padding: 14px 18px 18px; border-top: 1px solid #1e222b; }
+    .lapa .who {
+      color: var(--muted); font-size: 10.5px; margin-bottom: 4px;
+      letter-spacing: .09em; text-transform: uppercase;
+    }
+    .lapa .who b { color: var(--gold); font-weight: 600; }
+    .step {
+      align-self: flex-start; color: #5d6270; font-size: 12px;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      border-left: 2px solid var(--line); padding-left: 9px;
+    }
+    .step.err { color: #c4593f; border-left-color: #c4593f; }
+    .thinking { align-self: flex-start; color: var(--muted); font-size: 13px; }
+    .thinking::after { content: "…"; animation: dots 1.4s steps(4) infinite; }
+    @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+
+    .hero { margin: auto; text-align: center; padding: 10px 20px 40px; }
+    .hero img { width: 132px; height: 132px; border-radius: 26px; box-shadow: 0 18px 50px rgba(0,0,0,.55), 0 0 0 1px var(--line); }
+    .hero h1 { font-size: 27px; margin: 20px 0 6px; letter-spacing: .06em; font-weight: 700; }
+    .hero h1 span { color: var(--gold); }
+    .hero p { color: var(--muted); margin: 0 0 22px; font-size: 13.5px; letter-spacing: .04em; text-transform: uppercase; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 560px; }
+    .chips button {
+      background: var(--panel); color: #b9bdc9; border: 1px solid var(--line);
+      border-radius: 999px; padding: 7px 14px; font: inherit; font-size: 12.5px; cursor: pointer;
+      transition: border-color .15s, color .15s;
+    }
+    .chips button:hover { border-color: var(--gold); color: var(--text); }
+
+    form {
+      display: flex; gap: 10px; width: 100%; max-width: 860px; margin: 0 auto;
+      padding: 12px 20px 20px; border-top: 1px solid var(--line);
+      background: linear-gradient(to top, var(--bg) 60%, rgba(11,11,13,.85));
+    }
     textarea {
-      flex: 1; resize: none; background: #141821; color: inherit; border: 1px solid #232936;
-      border-radius: 11px; padding: 11px 13px; font: inherit; min-height: 44px; max-height: 180px;
+      flex: 1; resize: none; background: var(--panel); color: inherit;
+      border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+      font: inherit; min-height: 46px; max-height: 190px;
     }
-    textarea:focus { outline: none; border-color: #35507f; }
+    textarea:focus { outline: none; border-color: var(--gold); }
     form button {
-      background: #2b6cf6; color: #fff; border: 0; border-radius: 11px; padding: 0 20px;
-      font: inherit; font-weight: 600; cursor: pointer;
+      background: var(--accent); color: #fff; border: 0; border-radius: 12px;
+      padding: 0 22px; font: inherit; font-weight: 600; cursor: pointer;
     }
-    form button:disabled { opacity: .45; cursor: default; }
+    form button:disabled { opacity: .4; cursor: default; }
   </style>
 </head>
 <body>
   <header>
-    <strong>openlapa</strong>
+    <img class="mark" src="{{ base }}static/brand-256.png" alt="" />
+    <div>
+      <div class="name">{{ brand.name }}</div>
+      <div class="tag">{{ brand.tagline }}</div>
+    </div>
     <span class="model">{{ model }}</span>
     <button id="reset" type="button">reset</button>
   </header>
+
   <div id="log">
-    <div class="empty" id="empty">Say what you need.<br />It reads files, runs commands and remembers.</div>
+    <div class="hero" id="hero">
+      <img src="{{ base }}static/icon-512.png" alt="{{ brand.name }}" />
+      <h1>{{ brand.headline_left }}<span>{{ brand.headline_right }}</span></h1>
+      <p>{{ brand.tagline }}</p>
+      <div class="chips">
+        <button type="button">What can you do?</button>
+        <button type="button">Make me a PDF cheat sheet on…</button>
+        <button type="button">What's the weather in Moscow?</button>
+        <button type="button">Summarise this repo: /root/.openclaw/workspace/projects/openlapa</button>
+      </div>
+    </div>
   </div>
+
   <form id="form">
-    <textarea id="input" rows="1" placeholder="Message…" autofocus></textarea>
+    <textarea id="input" rows="1" placeholder="Message {{ brand.name }}…" autofocus></textarea>
     <button id="send" type="submit">Send</button>
   </form>
+
   <script>
     const log = document.getElementById("log");
     const form = document.getElementById("form");
     const input = document.getElementById("input");
     const sendBtn = document.getElementById("send");
+    const base = {{ base | tojson }};
+
     const session = localStorage.getItem("lapa-session") || crypto.randomUUID();
     localStorage.setItem("lapa-session", session);
     const needsToken = {{ needs_token | tojson }};
@@ -82,14 +166,24 @@
     function addStep(name, result, error) {
       const el = document.createElement("div");
       el.className = "step" + (error ? " err" : "");
-      el.textContent = `${error ? "!" : "·"} ${name} → ${result.split("\n")[0].slice(0, 90)}`;
+      el.textContent = `${error ? "!" : "›"} ${name} · ${String(result).split("\n")[0].slice(0, 88)}`;
       log.appendChild(el);
       log.scrollTop = log.scrollHeight;
     }
+    function clearHero() {
+      document.getElementById("hero")?.remove();
+    }
+
+    document.querySelectorAll(".chips button").forEach((b) => {
+      b.addEventListener("click", () => {
+        input.value = b.textContent.replace("…", "").trim();
+        form.requestSubmit();
+      });
+    });
 
     input.addEventListener("input", () => {
       input.style.height = "auto";
-      input.style.height = Math.min(input.scrollHeight, 180) + "px";
+      input.style.height = Math.min(input.scrollHeight, 190) + "px";
     });
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
@@ -99,14 +193,14 @@
       e.preventDefault();
       const text = input.value.trim();
       if (!text) return;
-      document.getElementById("empty")?.remove();
+      clearHero();
       input.value = "";
       input.style.height = "auto";
       add("user", text);
-      const wait = add("thinking", "thinking…");
+      const wait = add("thinking", "thinking");
       sendBtn.disabled = true;
       try {
-        const resp = await fetch("/api/chat", {
+        const resp = await fetch(base + "api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Lapa-Token": token },
           body: JSON.stringify({ message: text, session }),
@@ -117,7 +211,7 @@
         (data.steps || []).forEach((s) => addStep(s.name, s.result, s.error));
         const wrap = document.createElement("div");
         wrap.className = "msg lapa";
-        wrap.innerHTML = '<div class="who">lapa</div>';
+        wrap.innerHTML = '<div class="who"><b>{{ brand.name }}</b></div>';
         const body = document.createElement("div");
         body.textContent = data.text;
         wrap.appendChild(body);
@@ -133,12 +227,12 @@
     });
 
     document.getElementById("reset").addEventListener("click", async () => {
-      await fetch("/api/reset", {
+      await fetch(base + "api/reset", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Lapa-Token": token },
         body: JSON.stringify({ session }),
       });
-      log.innerHTML = '<div class="empty">Cleared. What next?</div>';
+      location.reload();
     });
   </script>
 </body>

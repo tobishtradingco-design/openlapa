@@ -69,6 +69,15 @@ class Config:
     port: int = 8000
     web_token: str = ""
 
+    # branding — the repo ships neutral defaults; a deployment sets its own
+    brand_name: str = "openlapa"
+    brand_tagline: str = "a small self-hosted assistant"
+    brand_glyph: str = "🐾"
+    brand_accent: str = "#2b6cf6"
+    brand_accent_soft: str = "#1d2a44"
+    # where the web app is mounted, when it is not at the domain root
+    base_path: str = "/"
+
     allow_outside: bool = False
 
     @classmethod
@@ -94,6 +103,14 @@ class Config:
             host=os.environ.get("LAPA_HOST", "127.0.0.1"),
             port=_int("LAPA_PORT", 8000),
             web_token=os.environ.get("LAPA_WEB_TOKEN", ""),
+            brand_name=os.environ.get("LAPA_BRAND_NAME", "openlapa"),
+            brand_tagline=os.environ.get(
+                "LAPA_BRAND_TAGLINE", "a small self-hosted assistant"
+            ),
+            brand_glyph=os.environ.get("LAPA_BRAND_GLYPH", "🐾"),
+            brand_accent=os.environ.get("LAPA_BRAND_ACCENT", "#2b6cf6"),
+            brand_accent_soft=os.environ.get("LAPA_BRAND_ACCENT_SOFT", "#1d2a44"),
+            base_path=os.environ.get("LAPA_BASE_PATH", "/"),
             allow_outside=_bool("LAPA_ALLOW_OUTSIDE", False),
         )
 

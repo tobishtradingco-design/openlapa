@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
 
         from .channels.web import build_app
 
-        app = build_app(agent, web_token=config.web_token)
+        app = build_app(agent, web_token=config.web_token, base_path=config.base_path)
         uvicorn.run(app, host=config.host, port=config.port, log_level="info")
         return 0
 
