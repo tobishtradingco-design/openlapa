@@ -22,9 +22,18 @@ class ToolContext:
     confirm: Callable[[str], bool] | None = None
     log: Callable[[str], None] | None = None
     skills: list[Any] = field(default_factory=list)
+    user_skills_dir: str | None = None
+    # extra directories the agent may READ (never write) — e.g. cloned repos
+    read_roots: list[str] = field(default_factory=list)
 
-    def resolve(self, path: str | Path, allow_skills: bool = True) -> Path:
-        """Resolve a path, jailing it to the workspace (+ skill dirs) unless allow_outside."""
+    def resolve(
+        self, path: str | Path, allow_skills: bool = True, write: bool = False
+    ) -> Path:
+        """Resolve a path, jailing it to the workspace (+ skill dirs) unless allow_outside.
+
+        `read_roots` are readable but never writable: that is where cloned
+        reference repos live.
+        """
         raw = Path(str(path)).expanduser()
         candidate = raw if raw.is_absolute() else self.workspace / raw
         resolved = Path(candidate).resolve()
@@ -33,6 +42,8 @@ class ToolContext:
         roots = [Path(self.workspace).resolve()]
         if allow_skills:
             roots += [Path(s.dir).resolve() for s in self.skills]
+        if not write:
+            roots += [Path(r).resolve() for r in self.read_roots if r]
         for root in roots:
             try:
                 resolved.relative_to(root)

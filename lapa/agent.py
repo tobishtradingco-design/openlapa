@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from . import memory, prompts, skills as skills_mod, tools as tools_mod
+from . import memory, prompts, skills as skills_mod, skillwriter, tools as tools_mod
 from .config import Config
 from .llm import LLM, LLMError, assistant_message, tool_result_message
 from .sessions import Session, SessionStore
@@ -41,8 +41,11 @@ class Agent:
             temperature=config.temperature,
         )
         self.store = SessionStore(self.config.workspace)
+        self.user_skills = skillwriter.user_skills_dir(
+            self.config.workspace, self.config.user_skills or None
+        )
         self.skills = skills_mod.discover(
-            [self.config.skills_dir, *self.config.extra_skills]
+            [self.config.skills_dir, *self.config.extra_skills, self.user_skills]
         )
 
     # -- prompt -----------------------------------------------------------
@@ -75,6 +78,8 @@ class Agent:
             allow_outside=self.config.allow_outside,
             confirm=confirm,
             skills=self.skills,
+            user_skills_dir=str(self.user_skills),
+            read_roots=[str(r) for r in self.config.read_roots],
         )
 
         turn = Turn(text="")
@@ -110,7 +115,14 @@ class Agent:
             turn.stopped = True
 
         self.store.save(session)
+        self.refresh_skills()
         return turn
+
+    def refresh_skills(self) -> None:
+        """Re-read skill roots — the agent may have written or installed a skill."""
+        self.skills = skills_mod.discover(
+            [self.config.skills_dir, *self.config.extra_skills, self.user_skills]
+        )
 
     def _dispatch(
         self, name: str, arguments: dict[str, Any], ctx: ToolContext

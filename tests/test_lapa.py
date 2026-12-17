@@ -380,3 +380,174 @@ def test_identity_file_beats_brand(cfg: Config):
     prompt = agent.system_prompt()
     assert "Коржик" in prompt
     assert "You are b33ko" not in prompt
+
+
+# --- learning: writing skills and studying repos ---------------------------
+
+
+def test_skill_write_creates_a_discoverable_skill(cfg: Config):
+    from lapa import skillwriter
+
+    root = skillwriter.user_skills_dir(cfg.workspace)
+    written = skillwriter.write_skill(
+        root,
+        "Repo Study",
+        "Study a codebase and extract its ideas.",
+        "# Repo study\n\nRead `repo_map` first.",
+        scripts={"scripts/x.py": "print('hi')"},
+    )
+    assert written.name == "repo-study"
+    doc = (written.path / "SKILL.md").read_text()
+    assert "name: repo-study" in doc
+    assert doc.startswith("---")
+    assert (written.path / "scripts" / "x.py").exists()
+    found = skills_mod.discover(root)
+    assert [s.name for s in found] == ["repo-study"]
+    assert "Study a codebase" in found[0].description
+
+
+def test_skill_write_refuses_overwrite_without_flag(cfg: Config):
+    from lapa import skillwriter
+
+    root = skillwriter.user_skills_dir(cfg.workspace)
+    skillwriter.write_skill(root, "dup", "first", "body")
+    with pytest.raises(skillwriter.SkillWriteError):
+        skillwriter.write_skill(root, "dup", "second", "body")
+    written = skillwriter.write_skill(root, "dup", "second", "body", overwrite=True)
+    assert written.created is False
+    assert "second" in (written.path / "SKILL.md").read_text()
+
+
+def test_skill_write_needs_a_description(cfg: Config):
+    from lapa import skillwriter
+
+    with pytest.raises(skillwriter.SkillWriteError):
+        skillwriter.write_skill(skillwriter.user_skills_dir(cfg.workspace), "x", "  ", "b")
+
+
+def test_skill_write_rejects_bad_names_and_escaping_scripts(cfg: Config):
+    from lapa import skillwriter
+
+    root = skillwriter.user_skills_dir(cfg.workspace)
+    with pytest.raises(skillwriter.SkillWriteError):
+        skillwriter.write_skill(root, "  ", "d", "b")
+    with pytest.raises(skillwriter.SkillWriteError):
+        skillwriter.write_skill(root, "ok", "d", "b", scripts={"../evil.py": "x"})
+
+
+def test_user_skills_win_over_shared_root(cfg: Config):
+    shared = cfg.skills_dir / "dup"
+    shared.mkdir(parents=True)
+    (shared / "SKILL.md").write_text("---\nname: dup\ndescription: shared\n---\nx\n")
+    cfg.user_skills = str(cfg.workspace / "skills")
+    agent = make_agent(cfg, [])
+    from lapa import skillwriter
+
+    skillwriter.write_skill(agent.user_skills, "dup", "mine", "y")
+    agent.refresh_skills()
+    dup = [s for s in agent.skills if s.name == "dup"]
+    assert len(dup) == 1
+    assert dup[0].description == "mine"
+
+
+def test_skill_tools_roundtrip(cfg: Config):
+    agent = make_agent(cfg, [])
+    ctx = ToolContext(
+        workspace=cfg.workspace, skills=agent.skills, user_skills_dir=str(agent.user_skills)
+    )
+    out = get_tool("skill_write").handler(
+        {"name": "made", "description": "made by the agent", "body": "do it"}, ctx
+    )
+    assert "created skill" in out
+    assert "made" in get_tool("skill_mine").handler({}, ctx)
+    assert "trash" in get_tool("skill_remove").handler({"name": "made"}, ctx)
+
+
+def test_repo_map_reports_structure(cfg: Config):
+    repo = cfg.workspace / "repos" / "demo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "README.md").write_text("# demo\n")
+    (repo / "pyproject.toml").write_text("[project]\n")
+    (repo / "src" / "main.py").write_text("print(1)\n" * 100)
+    ctx = ToolContext(workspace=cfg.workspace)
+    out = get_tool("repo_map").handler({"path": "repos/demo"}, ctx)
+    assert "repo: demo" in out
+    assert ".py:1" in out or ".py:1" in out.replace(" ", "")
+    assert "has: README.md" in out
+    assert "src/main.py" in out
+
+
+def test_repo_clone_rejects_bad_input(cfg: Config):
+    ctx = ToolContext(workspace=cfg.workspace)
+    with pytest.raises(ToolError):
+        get_tool("repo_clone").handler({"url": "not a url at all"}, ctx)
+
+
+# --- read roots (cloned repos) ---------------------------------------------
+
+
+def test_read_roots_are_readable_but_not_writable(cfg: Config, tmp_path: Path):
+    outside = tmp_path / "reference"
+    outside.mkdir()
+    (outside / "README.md").write_text("# reference\n")
+    ctx = ToolContext(workspace=cfg.workspace, read_roots=[str(outside)])
+
+    # reading is fine
+    out = get_tool("read_file").handler({"path": str(outside / "README.md")}, ctx)
+    assert "reference" in out
+
+    # writing is not
+    with pytest.raises(ToolError):
+        get_tool("write_file").handler(
+            {"path": str(outside / "hacked.md"), "content": "no"}, ctx
+        )
+
+
+def test_without_read_roots_outside_paths_stay_blocked(cfg: Config, tmp_path: Path):
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (outside / "a.txt").write_text("x")
+    ctx = ToolContext(workspace=cfg.workspace)
+    with pytest.raises(ToolError):
+        get_tool("read_file").handler({"path": str(outside / "a.txt")}, ctx)
+
+
+def test_agent_skill_tools_share_one_root(cfg: Config):
+    cfg.user_skills = str(cfg.workspace / "myskills")
+    agent = make_agent(cfg, [])
+    ctx = ToolContext(
+        workspace=cfg.workspace, skills=agent.skills, user_skills_dir=str(agent.user_skills)
+    )
+    get_tool("skill_write").handler(
+        {"name": "born", "description": "agent born skill", "body": "steps"}, ctx
+    )
+    # visible to skill_mine and, after refresh, to the agent itself
+    assert "born" in get_tool("skill_mine").handler({}, ctx)
+    agent.refresh_skills()
+    assert "born" in [s.name for s in agent.skills]
+    # and it lives in the configured root, not the workspace default
+    assert (cfg.workspace / "myskills" / "born" / "SKILL.md").is_file()
+
+
+def test_written_skill_is_readable_in_the_same_turn(cfg: Config):
+    agent = make_agent(cfg, [])
+    ctx = ToolContext(
+        workspace=cfg.workspace, skills=agent.skills, user_skills_dir=str(agent.user_skills)
+    )
+    get_tool("skill_write").handler(
+        {"name": "fresh", "description": "just written", "body": "# Fresh\nDo the thing."}, ctx
+    )
+    # no refresh in between — the tool updated the live list
+    out = get_tool("skill_read").handler({"name": "fresh"}, ctx)
+    assert "Do the thing." in out
+
+
+def test_removed_skill_disappears_from_the_live_list(cfg: Config):
+    agent = make_agent(cfg, [])
+    ctx = ToolContext(
+        workspace=cfg.workspace, skills=agent.skills, user_skills_dir=str(agent.user_skills)
+    )
+    get_tool("skill_write").handler({"name": "gone", "description": "d", "body": "b"}, ctx)
+    get_tool("skill_remove").handler({"name": "gone"}, ctx)
+    with pytest.raises(ToolError):
+        get_tool("skill_read").handler({"name": "gone"}, ctx)

@@ -65,7 +65,7 @@ def read_file(args: dict[str, Any], ctx: ToolContext) -> str:
     },
 )
 def write_file(args: dict[str, Any], ctx: ToolContext) -> str:
-    path = ctx.resolve(args["path"])
+    path = ctx.resolve(args["path"], write=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     content = args.get("content", "")
     path.write_text(content, encoding="utf-8")
@@ -88,7 +88,7 @@ def write_file(args: dict[str, Any], ctx: ToolContext) -> str:
     },
 )
 def edit_file(args: dict[str, Any], ctx: ToolContext) -> str:
-    path = ctx.resolve(args["path"])
+    path = ctx.resolve(args["path"], write=True)
     if not path.is_file():
         raise ToolError(f"no such file: {args['path']}")
     text = path.read_text(encoding="utf-8")
@@ -384,7 +384,7 @@ def now(args: dict[str, Any], ctx: ToolContext) -> str:
     },
 )
 def trash(args: dict[str, Any], ctx: ToolContext) -> str:
-    path = ctx.resolve(args["path"])
+    path = ctx.resolve(args["path"], write=True)
     if not path.exists():
         raise ToolError(f"no such path: {args['path']}")
     target_dir = ctx.workspace / ".trash"
@@ -392,3 +392,187 @@ def trash(args: dict[str, Any], ctx: ToolContext) -> str:
     dest = target_dir / f"{path.name}.{int(datetime.now().timestamp())}"
     shutil.move(str(path), str(dest))
     return f"moved {args['path']} to {ctx.relative(dest)}"
+
+
+# --- learning: the agent's own skills --------------------------------------
+
+from .. import skillwriter  # noqa: E402
+
+
+def _user_skills(ctx: ToolContext) -> Path:
+    return skillwriter.user_skills_dir(ctx.workspace, ctx.user_skills_dir)
+
+
+@tool(
+    description=(
+        "Create or replace one of your own skills. A skill is a folder with a SKILL.md: "
+        "frontmatter (name, description) plus instructions, and optional scripts. The "
+        "description is all you see of a skill until you read it — make it say when to use it."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "description": "lowercase-dash name, e.g. repo-study"},
+            "description": {"type": "string", "description": "When to use it, one sentence"},
+            "body": {"type": "string", "description": "The instructions, markdown"},
+            "scripts": {
+                "type": "object",
+                "description": "relative path -> file contents, e.g. {\"scripts/run.py\": \"…\"}",
+                "additionalProperties": {"type": "string"},
+            },
+            "overwrite": {"type": "boolean", "description": "Replace an existing skill of that name"},
+        },
+        "required": ["name", "description", "body"],
+    },
+)
+def skill_write(args: dict[str, Any], ctx: ToolContext) -> str:
+    try:
+        written = skillwriter.write_skill(
+            _user_skills(ctx),
+            args["name"],
+            args["description"],
+            args["body"],
+            scripts=args.get("scripts") or {},
+            overwrite=bool(args.get("overwrite")),
+        )
+    except skillwriter.SkillWriteError as exc:
+        raise ToolError(str(exc)) from exc
+    # make the new skill visible to skill_read / skill_list in this same turn
+    ctx.skills = skills_mod.discover(
+        [ctx.user_skills_dir] if ctx.user_skills_dir else []
+    ) + [s for s in ctx.skills if s.name != written.name]
+
+    verb = "created" if written.created else "replaced"
+    files = sorted(p.name for p in written.path.rglob("*") if p.is_file())
+    return (
+        f"{verb} skill {written.name!r} at {ctx.relative(written.path)} "
+        f"({', '.join(files)}). Read it back with skill_read to verify."
+    )
+
+
+@tool(
+    description="List the skills you wrote or installed yourself (not the shared read-only ones).",
+    parameters={"type": "object", "properties": {}},
+)
+def skill_mine(args: dict[str, Any], ctx: ToolContext) -> str:
+    root = _user_skills(ctx)
+    names = skillwriter.list_written(root)
+    return "\n".join(f"- {n}" for n in names) if names else "(you have not written any skills yet)"
+
+
+@tool(
+    description="Move one of your own skills to a .trash folder (recoverable, not deleted).",
+    parameters={
+        "type": "object",
+        "properties": {"name": {"type": "string"}},
+        "required": ["name"],
+    },
+)
+def skill_remove(args: dict[str, Any], ctx: ToolContext) -> str:
+    try:
+        dest = skillwriter.delete_skill(_user_skills(ctx), args["name"])
+    except skillwriter.SkillWriteError as exc:
+        raise ToolError(str(exc)) from exc
+    ctx.skills = [s for s in ctx.skills if s.name != args["name"]]
+    return f"moved to {ctx.relative(dest)}"
+
+
+@tool(
+    description=(
+        "Clone a git repository into the workspace (shallow by default) so you can read "
+        "and study it. Returns the path and a size summary."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "url": {"type": "string", "description": "https URL or owner/name"},
+            "name": {"type": "string", "description": "Folder name, default: repo name"},
+            "depth": {"type": "integer", "description": "1 = shallow (default), 0 = full history"},
+        },
+        "required": ["url"],
+    },
+)
+def repo_clone(args: dict[str, Any], ctx: ToolContext) -> str:
+    url = args["url"].strip()
+    if not url.startswith(("http://", "https://", "git@")):
+        if re.fullmatch(r"[\w.-]+/[\w.-]+", url):
+            url = f"https://github.com/{url}.git"
+        else:
+            raise ToolError("give an https URL or owner/name")
+    name = (args.get("name") or url.rstrip("/").split("/")[-1]).removesuffix(".git")
+    if "/" in name or name in {"", ".", ".."}:
+        raise ToolError("bad folder name")
+    target = ctx.workspace / "repos" / name
+    if (target / ".git").is_dir():
+        return f"already cloned at {ctx.relative(target)}"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    depth = int(args.get("depth", 1) or 0)
+    cmd = ["git", "clone", "--quiet"]
+    if depth > 0:
+        cmd += ["--depth", str(depth)]
+    cmd += [url, str(target)]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        raise ToolError("clone timed out after 10 minutes")
+    if proc.returncode != 0:
+        raise ToolError(f"git clone failed: {(proc.stderr or '').strip()[:300]}")
+    files = sum(1 for _ in target.rglob("*") if _.is_file())
+    return f"cloned to {ctx.relative(target)} ({files} files)"
+
+
+@tool(
+    description=(
+        "Map a repository: languages, size, entry points, docs, tests, and the files "
+        "worth reading first. Use before studying an unfamiliar codebase."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "path": {"type": "string"},
+            "top": {"type": "integer", "description": "How many biggest files to list, default 12"},
+        },
+        "required": ["path"],
+    },
+)
+def repo_map(args: dict[str, Any], ctx: ToolContext) -> str:
+    root = ctx.resolve(args["path"])
+    if not root.is_dir():
+        raise ToolError(f"not a directory: {args['path']}")
+    top = min(int(args.get("top") or 12), 40)
+    skip = {".git", "node_modules", ".venv", "venv", "target", "dist", "build", "__pycache__"}
+    exts: dict[str, int] = {}
+    biggest: list[tuple[int, Path]] = []
+    total = 0
+    for item in root.rglob("*"):
+        if not item.is_file():
+            continue
+        if skip & set(item.parts):
+            continue
+        try:
+            size = item.stat().st_size
+        except OSError:
+            continue
+        total += 1
+        ext = item.suffix.lower() or "(none)"
+        exts[ext] = exts.get(ext, 0) + 1
+        biggest.append((size, item))
+    biggest.sort(reverse=True)
+
+    lines = [f"repo: {root.name}", f"files: {total}"]
+    langs = ", ".join(f"{e}:{n}" for e, n in sorted(exts.items(), key=lambda kv: -kv[1])[:10])
+    lines.append(f"by extension: {langs}")
+
+    for marker in ("README.md", "README.rst", "AGENTS.md", "CLAUDE.md", "package.json",
+                   "pyproject.toml", "Cargo.toml", "go.mod", "Makefile", "docker-compose.yml"):
+        if (root / marker).is_file():
+            lines.append(f"has: {marker}")
+
+    dirs = [d.name for d in root.iterdir() if d.is_dir() and d.name not in skip]
+    if dirs:
+        lines.append("dirs: " + ", ".join(sorted(dirs)[:25]))
+
+    lines.append(f"biggest {top} files:")
+    for size, item in biggest[:top]:
+        lines.append(f"  {size // 1024:>7} KB  {item.relative_to(root)}")
+    return "\n".join(lines)[:8000]

@@ -59,6 +59,10 @@ class Config:
     skills_dir: Path = field(default_factory=lambda: Path("./skills"))
     # extra read-only skill roots, tried after `skills_dir` (e.g. a platform's own)
     extra_skills: list[Path] = field(default_factory=list)
+    # writable root where the agent writes skills it learns; "" = <workspace>/skills
+    user_skills: str = ""
+    # readable-but-not-writable directories (cloned reference repos)
+    read_roots: list[Path] = field(default_factory=list)
 
     serper_key: str = ""
 
@@ -95,6 +99,12 @@ class Config:
             extra_skills=[
                 Path(p).expanduser()
                 for p in os.environ.get("LAPA_EXTRA_SKILLS", "").split(":")
+                if p.strip()
+            ],
+            user_skills=os.environ.get("LAPA_USER_SKILLS_DIR", ""),
+            read_roots=[
+                Path(p).expanduser()
+                for p in os.environ.get("LAPA_READ_ROOTS", "").split(":")
                 if p.strip()
             ],
             serper_key=os.environ.get("LAPA_SERPER_KEY", ""),
