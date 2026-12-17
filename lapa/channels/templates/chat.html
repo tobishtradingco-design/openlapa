@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>openlapa</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #0e1014; color: #e6e8ec; display: flex; flex-direction: column; height: 100vh;
+    }
+    header {
+      padding: 12px 18px; border-bottom: 1px solid #1e222b; display: flex;
+      align-items: center; gap: 10px; font-size: 14px;
+    }
+    header strong { font-weight: 600; }
+    header .model { color: #7c8598; font-size: 12px; }
+    header button {
+      margin-left: auto; background: none; border: 1px solid #2a3040; color: #98a2b3;
+      border-radius: 7px; padding: 5px 11px; font-size: 12px; cursor: pointer;
+    }
+    header button:hover { border-color: #3c4560; color: #e6e8ec; }
+    #log { flex: 1; overflow-y: auto; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+    .msg { max-width: 780px; white-space: pre-wrap; word-wrap: break-word; }
+    .user { align-self: flex-end; background: #1d2a44; padding: 9px 14px; border-radius: 14px 14px 4px 14px; }
+    .lapa { align-self: flex-start; }
+    .lapa .who { color: #6f7a8d; font-size: 11px; margin-bottom: 3px; letter-spacing: .04em; text-transform: uppercase; }
+    .step { align-self: flex-start; color: #5d6675; font-size: 12px; font-family: ui-monospace, monospace; }
+    .step.err { color: #b4543f; }
+    .thinking { align-self: flex-start; color: #5d6675; font-size: 13px; }
+    .empty { color: #4d5563; margin: auto; text-align: center; font-size: 14px; line-height: 1.8; }
+    form { display: flex; gap: 9px; padding: 14px 18px 18px; border-top: 1px solid #1e222b; }
+    textarea {
+      flex: 1; resize: none; background: #141821; color: inherit; border: 1px solid #232936;
+      border-radius: 11px; padding: 11px 13px; font: inherit; min-height: 44px; max-height: 180px;
+    }
+    textarea:focus { outline: none; border-color: #35507f; }
+    form button {
+      background: #2b6cf6; color: #fff; border: 0; border-radius: 11px; padding: 0 20px;
+      font: inherit; font-weight: 600; cursor: pointer;
+    }
+    form button:disabled { opacity: .45; cursor: default; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>openlapa</strong>
+    <span class="model">{{ model }}</span>
+    <button id="reset" type="button">reset</button>
+  </header>
+  <div id="log">
+    <div class="empty" id="empty">Say what you need.<br />It reads files, runs commands and remembers.</div>
+  </div>
+  <form id="form">
+    <textarea id="input" rows="1" placeholder="Message…" autofocus></textarea>
+    <button id="send" type="submit">Send</button>
+  </form>
+  <script>
+    const log = document.getElementById("log");
+    const form = document.getElementById("form");
+    const input = document.getElementById("input");
+    const sendBtn = document.getElementById("send");
+    const session = localStorage.getItem("lapa-session") || crypto.randomUUID();
+    localStorage.setItem("lapa-session", session);
+    const needsToken = {{ needs_token | tojson }};
+    let token = localStorage.getItem("lapa-token") || "";
+    if (needsToken && !token) {
+      token = prompt("Access token for this chat:") || "";
+      if (token) localStorage.setItem("lapa-token", token);
+    }
+
+    function add(cls, text) {
+      const el = document.createElement("div");
+      el.className = "msg " + cls;
+      el.textContent = text;
+      log.appendChild(el);
+      log.scrollTop = log.scrollHeight;
+      return el;
+    }
+    function addStep(name, result, error) {
+      const el = document.createElement("div");
+      el.className = "step" + (error ? " err" : "");
+      el.textContent = `${error ? "!" : "·"} ${name} → ${result.split("\n")[0].slice(0, 90)}`;
+      log.appendChild(el);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    input.addEventListener("input", () => {
+      input.style.height = "auto";
+      input.style.height = Math.min(input.scrollHeight, 180) + "px";
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      document.getElementById("empty")?.remove();
+      input.value = "";
+      input.style.height = "auto";
+      add("user", text);
+      const wait = add("thinking", "thinking…");
+      sendBtn.disabled = true;
+      try {
+        const resp = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Lapa-Token": token },
+          body: JSON.stringify({ message: text, session }),
+        });
+        wait.remove();
+        const data = await resp.json();
+        if (!resp.ok) { add("msg lapa", data.detail || "request failed"); return; }
+        (data.steps || []).forEach((s) => addStep(s.name, s.result, s.error));
+        const wrap = document.createElement("div");
+        wrap.className = "msg lapa";
+        wrap.innerHTML = '<div class="who">lapa</div>';
+        const body = document.createElement("div");
+        body.textContent = data.text;
+        wrap.appendChild(body);
+        log.appendChild(wrap);
+        log.scrollTop = log.scrollHeight;
+      } catch (err) {
+        wait.remove();
+        add("msg lapa", "connection failed");
+      } finally {
+        sendBtn.disabled = false;
+        input.focus();
+      }
+    });
+
+    document.getElementById("reset").addEventListener("click", async () => {
+      await fetch("/api/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Lapa-Token": token },
+        body: JSON.stringify({ session }),
+      });
+      log.innerHTML = '<div class="empty">Cleared. What next?</div>';
+    });
+  </script>
+</body>
+</html>

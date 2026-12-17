@@ -1,0 +1,250 @@
+"""Offline tests: a fake LLM, no network."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from lapa import memory, prompts, skills as skills_mod
+from lapa.agent import Agent
+from lapa.config import Config
+from lapa.llm import LLMResponse, ToolCall
+from lapa.sessions import SessionStore
+from lapa.tools import all_tools, get_tool
+from lapa.tools.base import ToolContext, ToolError
+
+
+class FakeLLM:
+    """Plays back a scripted list of responses."""
+
+    def __init__(self, script: list[LLMResponse]):
+        self.script = list(script)
+        self.calls: list[list[dict]] = []
+
+    def complete(self, messages, tools=None, tool_choice="auto"):
+        self.calls.append(messages)
+        if not self.script:
+            return LLMResponse(text="done")
+        return self.script.pop(0)
+
+    def close(self):
+        pass
+
+
+@pytest.fixture()
+def cfg(tmp_path: Path) -> Config:
+    return Config(
+        api_key="test",
+        workspace=tmp_path / "ws",
+        skills_dir=tmp_path / "skills",
+        model="fake",
+    ).prepare()
+
+
+def make_agent(cfg: Config, script: list[LLMResponse]) -> Agent:
+    return Agent(cfg, llm=FakeLLM(script))
+
+
+# --- workspace -------------------------------------------------------------
+
+
+def test_workspace_scaffolds_core_files(cfg: Config):
+    for name in ("SOUL.md", "IDENTITY.md", "USER.md", "AGENTS.md", "MEMORY.md"):
+        assert (cfg.workspace / name).is_file()
+    assert (cfg.workspace / "memory").is_dir()
+    assert (cfg.workspace / "sessions").is_dir()
+
+
+def test_system_prompt_includes_memory_and_skills(cfg: Config):
+    memory.append_daily(cfg.workspace, "the user hates tables")
+    (cfg.skills_dir / "demo").mkdir(parents=True)
+    (cfg.skills_dir / "demo" / "SKILL.md").write_text(
+        "---\nname: demo\ndescription: A demo skill\n---\nDo the demo.\n", encoding="utf-8"
+    )
+    agent = make_agent(cfg, [])
+    prompt = agent.system_prompt()
+    assert "the user hates tables" in prompt
+    assert "demo: A demo skill" in prompt
+    assert "Workspace:" in prompt
+
+
+def test_identity_name_pulled_from_file(cfg: Config):
+    (cfg.workspace / "IDENTITY.md").write_text(
+        "- **Name:** Коржик\n- **Emoji:** 🦔\n", encoding="utf-8"
+    )
+    prompt = prompts.build(cfg.workspace, [])
+    assert "Коржик" in prompt
+
+
+# --- memory ----------------------------------------------------------------
+
+
+def test_append_and_read_daily(cfg: Config):
+    memory.append_daily(cfg.workspace, "first note")
+    memory.append_daily(cfg.workspace, "second note")
+    recent = memory.recent_daily(cfg.workspace)
+    assert len(recent) == 1
+    assert "first note" in recent[0][1]
+    assert "second note" in recent[0][1]
+
+
+def test_replace_section_preserves_other_sections(cfg: Config):
+    memory.append_longterm(cfg.workspace, "loose fact")
+    memory.replace_section(cfg.workspace, "People", "Маша — сестра")
+    memory.replace_section(cfg.workspace, "People", "Маша — сестра, живёт в Казани")
+    text = (cfg.workspace / "MEMORY.md").read_text(encoding="utf-8")
+    assert "loose fact" in text
+    assert "Казани" in text
+    assert text.count("## People") == 1
+
+
+# --- skills ----------------------------------------------------------------
+
+
+def test_skill_frontmatter_parsed(cfg: Config):
+    folder = cfg.skills_dir / "weather"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text(
+        "---\nname: weather\ndescription: Weather, short forecasts.\n---\n\n# Weather\n",
+        encoding="utf-8",
+    )
+    found = skills_mod.discover(cfg.skills_dir)
+    assert len(found) == 1
+    assert found[0].name == "weather"
+    assert found[0].description.startswith("Weather")
+    assert "# Weather" in found[0].body
+
+
+# --- tools -----------------------------------------------------------------
+
+
+def test_file_tools_are_jailed(cfg: Config):
+    ctx = ToolContext(workspace=cfg.workspace)
+    with pytest.raises(ToolError):
+        get_tool("read_file").handler({"path": "/etc/passwd"}, ctx)
+
+
+def test_write_then_edit(cfg: Config):
+    ctx = ToolContext(workspace=cfg.workspace)
+    get_tool("write_file").handler({"path": "notes/a.txt", "content": "hello world"}, ctx)
+    get_tool("edit_file").handler({"path": "notes/a.txt", "old": "world", "new": "there"}, ctx)
+    assert (cfg.workspace / "notes" / "a.txt").read_text() == "hello there"
+
+
+def test_edit_requires_unique_match(cfg: Config):
+    ctx = ToolContext(workspace=cfg.workspace)
+    get_tool("write_file").handler({"path": "x.txt", "content": "aa aa"}, ctx)
+    with pytest.raises(ToolError):
+        get_tool("edit_file").handler({"path": "x.txt", "old": "aa", "new": "bb"}, ctx)
+
+
+def test_shell_refuses_destructive_pattern(cfg: Config):
+    ctx = ToolContext(workspace=cfg.workspace)
+    with pytest.raises(ToolError):
+        get_tool("shell").handler({"command": "rm -rf /"}, ctx)
+
+
+def test_shell_runs_and_confirms(cfg: Config):
+    asked: list[str] = []
+
+    def confirm(command: str) -> bool:
+        asked.append(command)
+        return False
+
+    ctx = ToolContext(workspace=cfg.workspace, confirm=confirm)
+    out = get_tool("shell").handler({"command": "echo hi"}, ctx)
+    assert "hi" in out and "exit 0" in out
+    assert asked == []
+    with pytest.raises(ToolError):
+        get_tool("shell").handler({"command": "rm notes.txt"}, ctx)
+    assert asked == ["rm notes.txt"]
+
+
+def test_skill_read_tool(cfg: Config):
+    folder = cfg.skills_dir / "x"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text("---\nname: x\n---\nBody here\n", encoding="utf-8")
+    agent = make_agent(cfg, [])
+    ctx = ToolContext(workspace=cfg.workspace, skills=agent.skills)
+    out = get_tool("skill_read").handler({"name": "x"}, ctx)
+    assert "Body here" in out
+
+
+def test_all_tools_have_schema():
+    schemas = [t.schema() for t in all_tools()]
+    assert len(schemas) >= 10
+    for schema in schemas:
+        assert schema["type"] == "function"
+        assert schema["function"]["name"]
+        assert schema["function"]["parameters"]["type"] == "object"
+
+
+# --- agent loop ------------------------------------------------------------
+
+
+def test_agent_plain_answer(cfg: Config):
+    agent = make_agent(cfg, [LLMResponse(text="Привет!")])
+    turn = agent.run("s1", "привет")
+    assert turn.text == "Привет!"
+    assert turn.steps == []
+
+
+def test_agent_calls_tool_then_answers(cfg: Config):
+    call = ToolCall(id="c1", name="write_file", arguments={"path": "a.txt", "content": "x"})
+    agent = make_agent(
+        cfg,
+        [
+            LLMResponse(text="", tool_calls=[call]),
+            LLMResponse(text="Записал."),
+        ],
+    )
+    turn = agent.run("s1", "создай a.txt")
+    assert (cfg.workspace / "a.txt").read_text() == "x"
+    assert turn.text == "Записал."
+    assert turn.steps[0].name == "write_file"
+    assert not turn.steps[0].error
+
+
+def test_agent_reports_tool_error_to_model(cfg: Config):
+    call = ToolCall(id="c1", name="read_file", arguments={"path": "/etc/passwd"})
+    agent = make_agent(
+        cfg,
+        [LLMResponse(tool_calls=[call]), LLMResponse(text="Не могу, доступ закрыт.")],
+    )
+    turn = agent.run("s1", "прочитай /etc/passwd")
+    assert turn.steps[0].error is True
+    assert "outside the workspace" in turn.steps[0].result
+    assert turn.text.startswith("Не могу")
+
+
+def test_agent_stops_at_max_steps(cfg: Config):
+    cfg.max_steps = 3
+    call = ToolCall(id="c", name="now", arguments={})
+    agent = make_agent(cfg, [LLMResponse(tool_calls=[call]) for _ in range(5)])
+    turn = agent.run("s1", "loop")
+    assert turn.stopped is True
+    assert len(turn.steps) == 3
+
+
+def test_session_persists(cfg: Config):
+    agent = make_agent(cfg, [LLMResponse(text="one")])
+    agent.run("s1", "hello")
+    store = SessionStore(cfg.workspace)
+    session = store.load("s1")
+    assert session.messages[0] == {"role": "user", "content": "hello"}
+    assert session.messages[-1]["content"] == "one"
+
+
+def test_web_endpoint_smoke(cfg: Config):
+    from fastapi.testclient import TestClient
+
+    from lapa.channels.web import build_app
+
+    agent = make_agent(cfg, [LLMResponse(text="hi from web")])
+    client = TestClient(build_app(agent))
+    assert client.get("/healthz").json()["ok"] is True
+    assert "openlapa" in client.get("/").text
+    resp = client.post("/api/chat", json={"message": "hi", "session": "w1"})
+    assert resp.json()["text"] == "hi from web"
